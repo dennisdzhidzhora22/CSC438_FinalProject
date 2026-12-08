@@ -24,6 +24,10 @@ object NearbyPermissions {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(Manifest.permission.NEARBY_WIFI_DEVICES)
         }
+
+        if (Build.VERSION.SDK_INT >= 37) {
+            add("android.permission.ACCESS_LOCAL_NETWORK")
+        }
     }.toTypedArray()
 
     fun allGranted(context: Context): Boolean = required.all {
