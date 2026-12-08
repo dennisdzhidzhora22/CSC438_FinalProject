@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 class NearbyTransport(context: Context) : PeerTransport {
-    private val client: ConnectionsClient = Nearby.getConnectionsClient(context)
+    private val client: ConnectionsClient = Nearby.getConnectionsClient(context.applicationContext)
     private val serviceId = context.packageName
     private val strategy = Strategy.P2P_CLUSTER
     private var localName = ""
