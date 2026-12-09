@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
 
                 // Once the permissions are granted, this will start the Nearby API
                 LaunchedEffect(hasPermissions) {
-                    if (hasPermissions) viewModel.start(Build.MODEL)
+                    if (hasPermissions) viewModel.start()
                 }
 
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -111,12 +111,12 @@ fun NearbyTestScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                 Column(Modifier.padding(12.dp)) {
                     Text(peer.name, style = MaterialTheme.typography.titleSmall)
                     Text(peer.endpointId, style = MaterialTheme.typography.bodySmall)
-                    if (peer.isConnected) {
+                    if (peer.isConnected && peer.userId != null) {
                         Button(onClick = {
                             viewModel.sendMessage(peer.endpointId, "Hello from ${state.myName}!")
                         }) { Text("Send test message") }
 
-                        state.messages[peer.endpointId].orEmpty().forEach { msg ->
+                        state.historyOf(peer).forEach { msg ->
                             val sender = if (msg.fromMe) "Me" else peer.name
                             Text("$sender: ${msg.text} (${msg.timeText})")
                         }

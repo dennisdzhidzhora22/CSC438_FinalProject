@@ -1,11 +1,15 @@
 package com.example.csc438_finalproject
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.csc438_finalproject.data.LocalIdentity
 import com.example.csc438_finalproject.network.NearbyTransport
 import com.example.csc438_finalproject.network.PeerTransport
 import com.example.csc438_finalproject.network.TransportEvent
+import com.example.csc438_finalproject.protocol.WireCodec
+import com.example.csc438_finalproject.protocol.WireMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,11 +18,13 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 // Since we're using Nearby, Peer represents a nearby phone
 data class Peer(
     val endpointId: String,
     val name: String,
+    val userId: String? = null,
     val isConnected: Boolean = false,
 )
 
@@ -43,13 +49,16 @@ data class ChatUiState(
 
     val conversations: List<Peer>
         get() = peers.values
-            .filter { it.isConnected || messages[it.endpointId].orEmpty().isNotEmpty() }
-            .sortedByDescending { messages[it.endpointId]?.lastOrNull()?.timestamp ?: 0L }
+            .filter { it.isConnected || historyOf(it).isNotEmpty() }
+            .sortedByDescending { historyOf(it).lastOrNull()?.timestamp ?: 0L }
+
+    fun historyOf(peer: Peer): List<ChatMessage> = peer.userId?.let { messages[it] }.orEmpty()
 }
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val transport: PeerTransport = NearbyTransport(application)
+    private val identity = LocalIdentity(application)
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
@@ -62,10 +71,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // These are called once permissions are granted by the user
     // Puts the phone in discovery mode
-    fun start(myName: String) {
+    fun start() {
         if (_uiState.value.isRunning) return
-        _uiState.update { it.copy(myName = myName, isRunning = true) }
-        transport.start(myName)
+        _uiState.update { it.copy(myName = identity.displayName, isRunning = true) }
+        transport.start(identity.displayName)
     }
 
     // Called when a user tries to connect with a nearby phone
@@ -76,11 +85,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // This is called when a user sends a message
     fun sendMessage(endpointId: String, text: String) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        if (_uiState.value.peers[endpointId]?.isConnected != true) return
+        val peer = _uiState.value.peers[endpointId] ?: return
+        val userId = peer.userId
+        if (trimmed.isEmpty() || !peer.isConnected || userId == null) return
 
-        transport.send(endpointId, trimmed.toByteArray(Charsets.UTF_8))
-        addMessage(endpointId, ChatMessage(trimmed, fromMe = true))
+        val chat = WireMessage.Chat(UUID.randomUUID().toString(), trimmed, System.currentTimeMillis())
+        transport.send(endpointId, WireCodec.encode(chat))
+        addMessage(userId, ChatMessage(trimmed, fromMe = true))
     }
 
     // This tells the app what to do when certain events happen
@@ -88,8 +99,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         when (event) {
             // A nearby phone is found
             is TransportEvent.PeerFound -> _uiState.update { state ->
-                val wasConnected = state.peers[event.endpointId]?.isConnected ?: false
-                val peer = Peer(event.endpointId, event.name, wasConnected)
+                val existing = state.peers[event.endpointId]
+                val peer = existing?.copy(name = event.name) ?: Peer(event.endpointId, event.name)
                 state.copy(peers = state.peers + (event.endpointId to peer))
             }
 
@@ -97,15 +108,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             is TransportEvent.PeerLost -> _uiState.update { state ->
                 val peer = state.peers[event.endpointId]
                 // This will keep the message history of people we have chatted with
-                if (peer == null || peer.isConnected || state.messages.containsKey(event.endpointId)) state
+                if (peer == null || peer.isConnected || state.historyOf(peer).isNotEmpty()) state
                 else state.copy(peers = state.peers - event.endpointId)
             }
 
             // When we connect to a nearby phone
-            is TransportEvent.Connected -> _uiState.update { state ->
-                // If this is the first time connecting to the phone, add it to the list with its name
-                val peer = state.peers[event.endpointId] ?: Peer(event.endpointId, event.name)
-                state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = true)))
+            is TransportEvent.Connected -> {
+                _uiState.update { state ->
+                    // If this is the first time connecting to the phone, add it to the list with its name
+                    val peer = state.peers[event.endpointId] ?: Peer(event.endpointId, event.name)
+                    state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = true)))
+                }
+                transport.send(event.endpointId, WireCodec.encode(WireMessage.Hello(identity.userId, identity.displayName)))
             }
 
             // When we disconnect from a phone
@@ -115,18 +129,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // When a message is received
-            is TransportEvent.Received -> {
-                val text = String(event.bytes, Charsets.UTF_8)
-                addMessage(event.endpointId, ChatMessage(text, fromMe = false))
+            is TransportEvent.Received -> when (val msg = WireCodec.decode(event.bytes)) {
+                is WireMessage.Hello -> handleHello(event.endpointId, msg)
+                is WireMessage.Chat -> {
+                    val userId = _uiState.value.peers[event.endpointId]?.userId ?: return
+                    addMessage(userId, ChatMessage(msg.text, fromMe = false))
+                }
+                null -> Log.w("ChatViewModel", "Ignored unreadable message from ${event.endpointId}")
             }
         }
     }
 
     // This is for actually sending and receiving messages along with message history
-    private fun addMessage(endpointId: String, message: ChatMessage) {
+    private fun addMessage(userId: String, message: ChatMessage) {
         _uiState.update { state ->
-            val history = state.messages[endpointId].orEmpty() + message
-            state.copy(messages = state.messages + (endpointId to history))
+            val history = state.messages[userId].orEmpty() + message
+            state.copy(messages = state.messages + (userId to history))
+        }
+    }
+
+    private fun handleHello(endpointId: String, hello: WireMessage.Hello) {
+        if (hello.userId == identity.userId) {
+            Log.w("ChatViewModel", "Connected to myself via $endpointId, disconnecting")
+            transport.disconnect(endpointId)
+            return
+        }
+        _uiState.update { state ->
+            val current = state.peers[endpointId] ?: return@update state
+            val others = state.peers.filterValues { it.userId != hello.userId }
+            state.copy(peers = others + (endpointId to current.copy(name = hello.name, userId = hello.userId)))
         }
     }
 
