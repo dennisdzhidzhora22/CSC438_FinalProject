@@ -110,6 +110,12 @@ class NearbyTransport(context: Context) : PeerTransport {
             .addOnFailureListener { e -> Log.e(TAG, "Connection request failed", e) }
     }
 
+    override fun disconnect(endpointId: String) {
+        client.disconnectFromEndpoint(endpointId)
+        endpointNames.remove(endpointId)
+        _events.tryEmit(TransportEvent.Disconnected(endpointId))
+    }
+
     override fun send(endpointId: String, bytes: ByteArray) {
         client.sendPayload(endpointId, Payload.fromBytes(bytes))
             .addOnFailureListener { e -> Log.e(TAG, "Send failed", e) }
