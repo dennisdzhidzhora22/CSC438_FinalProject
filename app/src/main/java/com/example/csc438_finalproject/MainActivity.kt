@@ -110,6 +110,7 @@ fun NearbyTestScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(peer.name, style = MaterialTheme.typography.titleSmall)
+                    Text(peer.endpointId, style = MaterialTheme.typography.bodySmall)
                     if (peer.isConnected) {
                         Button(onClick = {
                             viewModel.sendMessage(peer.endpointId, "Hello from ${state.myName}!")

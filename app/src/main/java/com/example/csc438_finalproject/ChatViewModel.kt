@@ -103,8 +103,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             // When we connect to a nearby phone
             is TransportEvent.Connected -> _uiState.update { state ->
-                // If this is the first time connecting to the phone, add it to the list with an unknown name
-                val peer = state.peers[event.endpointId] ?: Peer(event.endpointId, "Unknown")
+                // If this is the first time connecting to the phone, add it to the list with its name
+                val peer = state.peers[event.endpointId] ?: Peer(event.endpointId, event.name)
                 state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = true)))
             }
 

@@ -13,7 +13,7 @@ interface PeerTransport {
 sealed interface TransportEvent {
     data class PeerFound(val endpointId: String, val name: String) : TransportEvent
     data class PeerLost(val endpointId: String) : TransportEvent
-    data class Connected(val endpointId: String) : TransportEvent
+    data class Connected(val endpointId: String, val name: String) : TransportEvent
     data class Disconnected(val endpointId: String) : TransportEvent
     class Received(val endpointId: String, val bytes: ByteArray) : TransportEvent
 }

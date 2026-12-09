@@ -29,6 +29,8 @@ class NearbyTransport(context: Context) : PeerTransport {
     private val _events = MutableSharedFlow<TransportEvent>(extraBufferCapacity = 64)
     override val events: SharedFlow<TransportEvent> = _events.asSharedFlow()
 
+    private val endpointNames = mutableMapOf<String, String>()
+
     private companion object {
         const val TAG = "Nearby"
     }
@@ -47,7 +49,8 @@ class NearbyTransport(context: Context) : PeerTransport {
 
     private val connectionCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            Log.d(TAG, "Connection initiated with ${info.endpointName}")
+            Log.d(TAG, "Connection initiated with ${info.endpointName} ($endpointId)")
+            endpointNames[endpointId] = info.endpointName
             client.acceptConnection(endpointId, payloadCallback)
         }
 
@@ -55,17 +58,23 @@ class NearbyTransport(context: Context) : PeerTransport {
             when (result.status.statusCode) {
                 ConnectionsStatusCodes.STATUS_OK -> {
                     Log.d(TAG, "Connected to $endpointId")
-                    _events.tryEmit(TransportEvent.Connected(endpointId))
+                    val endpointName = endpointNames[endpointId] ?: "Unknown"
+                    _events.tryEmit(TransportEvent.Connected(endpointId, endpointName))
                 }
-                ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED ->
+                ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED -> {
                     Log.d(TAG, "Connection rejected by $endpointId")
-                else ->
+                    endpointNames.remove(endpointId)
+                }
+                else -> {
                     Log.w(TAG, "Connection to $endpointId failed: ${result.status}")
+                    endpointNames.remove(endpointId)
+                }
             }
         }
 
         override fun onDisconnected(endpointId: String) {
             Log.d(TAG, "Disconnected from $endpointId")
+            endpointNames.remove(endpointId)
             _events.tryEmit(TransportEvent.Disconnected(endpointId))
         }
     }
@@ -110,5 +119,6 @@ class NearbyTransport(context: Context) : PeerTransport {
         client.stopAdvertising()
         client.stopDiscovery()
         client.stopAllEndpoints()
+        endpointNames.clear()
     }
 }
