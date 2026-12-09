@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -22,6 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -62,13 +66,66 @@ class MainActivity : ComponentActivity() {
                     if (hasPermissions) viewModel.start()
                 }
 
+                // This will read the latest state from the ViewModel so the screens update automatically
+                val state by viewModel.uiState.collectAsState()
+
+                // This stores the userId of the person we are currently speaking to. If null, it'll show the list of phones
+                var openChatUserId by rememberSaveable { mutableStateOf<String?>(null) }
+
+                // This is the phone we tapped connect on, waiting for the connection to finish
+                var pendingEndpointId by remember { mutableStateOf<String?>(null) }
+
+                // This will open the chat automatically once the connection is ready
+                LaunchedEffect(state.peers, pendingEndpointId) {
+                    val peer = pendingEndpointId?.let { state.peers[it] } ?: return@LaunchedEffect
+                    if (peer.isConnected && peer.userId != null) {
+                        openChatUserId = peer.userId
+                        pendingEndpointId = null
+                    }
+                }
+
+                // This is so that the phone's back button/gesture will only close the chat instead of the app
+                BackHandler(enabled = openChatUserId != null) {
+                    openChatUserId = null
+                }
+
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    if (hasPermissions) {
-                        NearbyTestScreen(viewModel, Modifier.padding(innerPadding))
-                    } else {
-                        PermissionsNeededScreen(
+                    // This ensures that the status bar, nav bar and keyboard don't cover anything
+                    val screenModifier = Modifier
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .imePadding()
+
+                    val chatUserId = openChatUserId
+                    when {
+                        !hasPermissions -> PermissionsNeededScreen(
                             onRetry = { permissionLauncher.launch(NearbyPermissions.required) },
-                            modifier = Modifier.padding(innerPadding),
+                            modifier = screenModifier,
+                        )
+
+                        chatUserId != null -> {
+                            // This will prioritize the connected entry if there's more than one for this person
+                            val peer = state.peers.values
+                                .filter { it.userId == chatUserId }
+                                .maxByOrNull { it.isConnected }
+
+                            ChatScreen(
+                                peer = peer,
+                                messages = state.messages[chatUserId].orEmpty(),
+                                onSend = { text -> peer?.let { viewModel.sendMessage(it.endpointId, text) } },
+                                onBack = { openChatUserId = null },
+                                modifier = screenModifier,
+                            )
+                        }
+
+                        else -> NearbyTestScreen(
+                            state = state,
+                            onConnect = { endpointId ->
+                                pendingEndpointId = endpointId
+                                viewModel.connect(endpointId)
+                            },
+                            onOpenChat = { userId -> openChatUserId = userId },
+                            modifier = screenModifier,
                         )
                     }
                 }
@@ -77,6 +134,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// This screen shows up if the user denies the permissions, with a button to ask again
 @Composable
 fun PermissionsNeededScreen(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(
@@ -91,11 +149,14 @@ fun PermissionsNeededScreen(onRetry: () -> Unit, modifier: Modifier = Modifier) 
     }
 }
 
-// This is just a placeholder for the screens we're gonna use from Figma
+// This is just a placeholder for the list of nearby phones until we make the Contacts screen from Figma
 @Composable
-fun NearbyTestScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
-    val state by viewModel.uiState.collectAsState()
-
+fun NearbyTestScreen(
+    state: ChatUiState,
+    onConnect: (String) -> Unit,
+    onOpenChat: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -107,23 +168,21 @@ fun NearbyTestScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
             item { Text("Searching for any nearby phones...") }
         }
         items(state.nearbyPeers, key = { it.endpointId }) { peer ->
+            val userId = peer.userId
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(peer.name, style = MaterialTheme.typography.titleSmall)
                     Text(peer.endpointId, style = MaterialTheme.typography.bodySmall)
-                    if (peer.isConnected && peer.userId != null) {
-                        Button(onClick = {
-                            viewModel.sendMessage(peer.endpointId, "Hello from ${state.myName}!")
-                        }) { Text("Send test message") }
 
-                        state.historyOf(peer).forEach { msg ->
-                            val sender = if (msg.fromMe) "Me" else peer.name
-                            Text("$sender: ${msg.text} (${msg.timeText})")
-                        }
-                    } else {
-                        Button(onClick = { viewModel.connect(peer.endpointId) }) {
-                            Text("Connect")
-                        }
+                    // This will show a different button depending on how far along the connection is:
+                    // Ready to chat = Open chat, still setting up = Connecting..., and not connected = Connect
+                    when {
+                        peer.isConnected && userId != null ->
+                            Button(onClick = { onOpenChat(userId) }) { Text("Open chat") }
+                        peer.isConnected ->
+                            Text("Connecting...")
+                        else ->
+                            Button(onClick = { onConnect(peer.endpointId) }) { Text("Connect") }
                     }
                 }
             }
