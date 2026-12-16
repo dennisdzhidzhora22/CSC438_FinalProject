@@ -9,6 +9,7 @@ interface PeerTransport {
     fun connect(endpointId: String)
     fun disconnect(endpointId: String)
     fun send(endpointId: String, bytes: ByteArray)
+    fun updateName(localName: String)
 }
 
 sealed interface TransportEvent {

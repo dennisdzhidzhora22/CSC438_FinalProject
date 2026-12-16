@@ -10,5 +10,7 @@ class LocalIdentity(context: Context) {
     val userId: String = prefs.getString("userId", null)
         ?: UUID.randomUUID().toString().also { id -> prefs.edit { putString("userId", id) } }
 
-    val displayName: String = "Phone-" + userId.take(4).uppercase()
+    var displayName: String
+        get() = prefs.getString("displayName", null) ?: ("Phone-" + userId.take(4).uppercase())
+        set(value) = prefs.edit { putString("displayName", value) }
 }

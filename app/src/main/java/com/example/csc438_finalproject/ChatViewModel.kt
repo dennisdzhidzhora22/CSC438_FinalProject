@@ -95,6 +95,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         addMessage(userId, ChatMessage(trimmed, fromMe = true))
     }
 
+    fun setDisplayName(newName: String) {
+        val name = newName.trim().take(20)
+        if (name.isEmpty() || name == identity.displayName) return
+
+        identity.displayName = name
+        _uiState.update { it.copy(myName = name) }
+        transport.updateName(AdvertisedName.encode(identity.userId, name))
+
+        val hello = WireCodec.encode(WireMessage.Hello(identity.userId, name))
+        _uiState.value.peers.values.filter { it.isConnected }.forEach { transport.send(it.endpointId, hello) }
+    }
+
     // This tells the app what to do when certain events happen
     private fun handleEvent(event: TransportEvent) {
         when (event) {

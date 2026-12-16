@@ -35,6 +35,13 @@ class NearbyTransport(context: Context) : PeerTransport {
         const val TAG = "Nearby"
     }
 
+    private fun startAdvertising() {
+        val advertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).build()
+        client.startAdvertising(localName, serviceId, connectionCallback, advertisingOptions)
+            .addOnSuccessListener { Log.d(TAG, "Advertising as $localName") }
+            .addOnFailureListener { e -> Log.e(TAG, "Advertising failed", e) }
+    }
+
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             val bytes = payload.asBytes() ?: return
@@ -126,5 +133,11 @@ class NearbyTransport(context: Context) : PeerTransport {
         client.stopDiscovery()
         client.stopAllEndpoints()
         endpointNames.clear()
+    }
+
+    override fun updateName(localName: String) {
+        this.localName = localName
+        client.stopAdvertising()
+        startAdvertising()
     }
 }

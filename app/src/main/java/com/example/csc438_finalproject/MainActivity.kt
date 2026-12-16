@@ -22,6 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
@@ -125,6 +131,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.connect(endpointId)
                             },
                             onOpenChat = { userId -> openChatUserId = userId },
+                            onRename = { name -> viewModel.setDisplayName(name) },
                             modifier = screenModifier,
                         )
                     }
@@ -149,12 +156,54 @@ fun PermissionsNeededScreen(onRetry: () -> Unit, modifier: Modifier = Modifier) 
     }
 }
 
+// Shows the name other phones see, with an Edit button that swaps in a text field to change it
+@Composable
+fun NameHeader(myName: String, onRename: (String) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable { mutableStateOf("") }
+
+    val save = {
+        if (text.isNotBlank()) {
+            onRename(text)
+            editing = false
+        }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (editing) {
+            OutlinedTextField(
+                value = text,
+                // The ViewModel also caps names at 20 characters, this just stops typing past it
+                onValueChange = { if (it.length <= 20) text = it },
+                label = { Text("Your name") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = save, enabled = text.isNotBlank()) { Text("Save") }
+            TextButton(onClick = { editing = false }) { Text("Cancel") }
+        } else {
+            Text(
+                "You are appearing as: $myName",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                text = myName
+                editing = true
+            }) { Text("Edit") }
+        }
+    }
+}
+
 // This is just a placeholder for the list of nearby phones until we make the Contacts screen from Figma
 @Composable
 fun NearbyTestScreen(
     state: ChatUiState,
     onConnect: (String) -> Unit,
     onOpenChat: (String) -> Unit,
+    onRename: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -162,7 +211,7 @@ fun NearbyTestScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            Text("You are appearing as: ${state.myName}", style = MaterialTheme.typography.titleMedium)
+            NameHeader(myName = state.myName, onRename = onRename)
         }
         if (state.peers.isEmpty()) {
             item { Text("Searching for any nearby phones...") }
