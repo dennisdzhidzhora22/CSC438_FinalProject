@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.csc438_finalproject.data.ChatStore
 import com.example.csc438_finalproject.data.LocalIdentity
 import com.example.csc438_finalproject.network.NearbyTransport
 import com.example.csc438_finalproject.network.PeerTransport
@@ -11,11 +12,16 @@ import com.example.csc438_finalproject.network.TransportEvent
 import com.example.csc438_finalproject.protocol.AdvertisedName
 import com.example.csc438_finalproject.protocol.WireCodec
 import com.example.csc438_finalproject.protocol.WireMessage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,6 +36,7 @@ data class Peer(
 )
 
 // This for the chat bubble, I also added a timestamp to it for the messages
+@Serializable
 data class ChatMessage(
     val text: String,
     val fromMe: Boolean,
@@ -60,13 +67,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val transport: PeerTransport = NearbyTransport(application)
     private val identity = LocalIdentity(application)
-    private val _uiState = MutableStateFlow(ChatUiState())
+    private val store = ChatStore(application)
+    private val _uiState = MutableStateFlow(ChatUiState(messages = store.load()))
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     // This is for listening to the network layer
     init {
         viewModelScope.launch {
             transport.events.collect { handleEvent(it) }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.map { it.messages }.distinctUntilChanged().drop(1).collect { store.save(it) }
         }
     }
 
