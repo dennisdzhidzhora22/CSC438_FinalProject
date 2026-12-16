@@ -8,6 +8,7 @@ import com.example.csc438_finalproject.data.LocalIdentity
 import com.example.csc438_finalproject.network.NearbyTransport
 import com.example.csc438_finalproject.network.PeerTransport
 import com.example.csc438_finalproject.network.TransportEvent
+import com.example.csc438_finalproject.protocol.AdvertisedName
 import com.example.csc438_finalproject.protocol.WireCodec
 import com.example.csc438_finalproject.protocol.WireMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,7 +75,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun start() {
         if (_uiState.value.isRunning) return
         _uiState.update { it.copy(myName = identity.displayName, isRunning = true) }
-        transport.start(identity.displayName)
+        transport.start(AdvertisedName.encode(identity.userId, identity.displayName))
     }
 
     // Called when a user tries to connect with a nearby phone
@@ -99,9 +100,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         when (event) {
             // A nearby phone is found
             is TransportEvent.PeerFound -> _uiState.update { state ->
+                val (userId, name) = AdvertisedName.decode(event.name)
+                if (userId == identity.userId) return@update state
+
                 val existing = state.peers[event.endpointId]
-                val peer = existing?.copy(name = event.name) ?: Peer(event.endpointId, event.name)
-                state.copy(peers = state.peers + (event.endpointId to peer))
+                val peer = existing?.copy(name = name, userId = userId ?: existing.userId)
+                    ?: Peer(event.endpointId, name, userId = userId)
+                val others = state.peers.filterValues {
+                    userId == null || it.userId != userId || it.isConnected
+                }
+                state.copy(peers = others + (event.endpointId to peer))
             }
 
             // A nearby phone is lost
@@ -114,9 +122,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             // When we connect to a nearby phone
             is TransportEvent.Connected -> {
+                val (userId, name) = AdvertisedName.decode(event.name)
+                if (userId == identity.userId) {
+                    Log.w("ChatViewModel", "Connected to myself via ${event.endpointId}, disconnecting")
+                    transport.disconnect(event.endpointId)
+                    return
+                }
+
                 _uiState.update { state ->
                     // If this is the first time connecting to the phone, add it to the list with its name
-                    val peer = state.peers[event.endpointId] ?: Peer(event.endpointId, event.name)
+                    val peer = state.peers[event.endpointId] ?: Peer(event.endpointId, name, userId = userId)
                     state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = true)))
                 }
                 transport.send(event.endpointId, WireCodec.encode(WireMessage.Hello(identity.userId, identity.displayName)))
