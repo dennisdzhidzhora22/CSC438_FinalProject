@@ -111,9 +111,7 @@ class MainActivity : ComponentActivity() {
 
                         chatUserId != null -> {
                             // This will prioritize the connected entry if there's more than one for this person
-                            val peer = state.peers.values
-                                .filter { it.userId == chatUserId }
-                                .maxByOrNull { it.isConnected }
+                            val peer = state.peerFor(chatUserId)
 
                             ChatScreen(
                                 peer = peer,

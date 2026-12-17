@@ -58,6 +58,20 @@ data class Person(
     val shownName: String get() = nickname ?: name
 }
 
+// What the screens need to know about someone, worked out from peers + people
+data class PersonItem(
+    val userId: String,
+    val name: String,
+    val isNearby: Boolean,
+    val isConnected: Boolean,
+    val isSaved: Boolean,
+)
+
+data class ConversationItem(
+    val person: PersonItem,
+    val lastMessage: ChatMessage,
+)
+
 // UI stuff for the screens, as well as using nearbyPeers as a "Contacts" page and conversations to show message history
 data class ChatUiState(
     val myName: String = "",
@@ -68,12 +82,41 @@ data class ChatUiState(
 ) {
     val nearbyPeers: List<Peer> get() = peers.values.sortedBy { it.name }
 
-    val conversations: List<Peer>
-        get() = peers.values
-            .filter { it.isConnected || historyOf(it).isNotEmpty() }
-            .sortedByDescending { historyOf(it).lastOrNull()?.timestamp ?: 0L }
+    fun peerFor(userId: String): Peer? =
+        peers.values.filter { it.userId == userId }.maxByOrNull { it.isConnected }
 
-    fun historyOf(peer: Peer): List<ChatMessage> = peer.userId?.let { messages[it] }.orEmpty()
+    fun nameOf(userId: String): String =
+        people[userId]?.shownName ?: peerFor(userId)?.name ?: "Unknown"
+
+    fun personItem(userId: String): PersonItem {
+        val peer = peerFor(userId)
+        return PersonItem(
+            userId = userId,
+            name = nameOf(userId),
+            isNearby = peer != null,
+            isConnected = peer?.isConnected == true,
+            isSaved = people[userId]?.saved == true,
+        )
+    }
+
+    // Conversations tab: everyone we have messages with
+    val conversationList: List<ConversationItem>
+        get() = messages.mapNotNull { (userId, history) ->
+            val last = history.lastOrNull() ?: return@mapNotNull null
+            ConversationItem(personItem(userId), last)
+        }.sortedByDescending { it.lastMessage.timestamp }
+
+    // Contacts tab, top section: everyone in range
+    val nearbyPeople: List<PersonItem>
+        get() = peers.values.mapNotNull { it.userId }.distinct()
+            .map { personItem(it) }
+            .sortedBy { it.name.lowercase() }
+
+    // Contacts tab, bottom section: saved people who aren't around
+    val savedAway: List<PersonItem>
+        get() = people.values.filter { it.saved && peerFor(it.userId) == null }
+            .map { personItem(it.userId) }
+            .sortedBy { it.name.lowercase() }
 }
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
