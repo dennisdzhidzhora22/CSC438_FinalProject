@@ -1,7 +1,6 @@
 package com.example.csc438_finalproject
 
 import android.os.Bundle
-import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import com.example.csc438_finalproject.ui.theme.CSC438_FinalProjectTheme
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.csc438_finalproject.ui.ChatScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

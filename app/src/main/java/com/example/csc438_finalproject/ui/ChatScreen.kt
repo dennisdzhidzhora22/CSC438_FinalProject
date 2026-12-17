@@ -1,4 +1,4 @@
-package com.example.csc438_finalproject
+package com.example.csc438_finalproject.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +34,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import com.example.csc438_finalproject.ChatMessage
+import com.example.csc438_finalproject.Peer
 
 // This is for the screen that appears during actual conversation with another user
 @Composable
