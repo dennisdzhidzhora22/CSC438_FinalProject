@@ -71,10 +71,12 @@ class NearbyTransport(context: Context) : PeerTransport {
                 ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED -> {
                     Log.d(TAG, "Connection rejected by $endpointId")
                     endpointNames.remove(endpointId)
+                    _events.tryEmit(TransportEvent.ConnectFailed(endpointId))
                 }
                 else -> {
                     Log.w(TAG, "Connection to $endpointId failed: ${result.status}")
                     endpointNames.remove(endpointId)
+                    _events.tryEmit(TransportEvent.ConnectFailed(endpointId))
                 }
             }
         }
@@ -114,7 +116,10 @@ class NearbyTransport(context: Context) : PeerTransport {
 
     override fun connect(endpointId: String) {
         client.requestConnection(localName, endpointId, connectionCallback)
-            .addOnFailureListener { e -> Log.e(TAG, "Connection request failed", e) }
+            .addOnFailureListener { e ->
+                Log.e(TAG, "Connection request failed", e)
+                _events.tryEmit(TransportEvent.ConnectFailed(endpointId))
+            }
     }
 
     override fun disconnect(endpointId: String) {

@@ -33,7 +33,8 @@ data class Peer(
     val name: String,
     val userId: String? = null,
     val isConnected: Boolean = false,
-    val inRange: Boolean = true
+    val inRange: Boolean = true,
+    val isConnecting: Boolean = false,
 )
 
 // This for the chat bubble, I also added a timestamp to it for the messages
@@ -65,6 +66,7 @@ data class PersonItem(
     val isNearby: Boolean,
     val isConnected: Boolean,
     val isSaved: Boolean,
+    val isConnecting: Boolean
 )
 
 data class ConversationItem(
@@ -96,6 +98,7 @@ data class ChatUiState(
             isNearby = peer != null,
             isConnected = peer?.isConnected == true,
             isSaved = people[userId]?.saved == true,
+            isConnecting = peer?.isConnecting == true
         )
     }
 
@@ -149,16 +152,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Called when a user tries to connect with a nearby phone
-    fun connect(endpointId: String) {
-        transport.connect(endpointId)
+    fun connectTo(userId: String) {
+        val peer = _uiState.value.peerFor(userId) ?: return
+        if (peer.isConnected || peer.isConnecting) return
+        updatePeer(peer.endpointId) { it.copy(isConnecting = true) }
+        transport.connect(peer.endpointId)
     }
 
     // This is called when a user sends a message
-    fun sendMessage(endpointId: String, text: String) {
+    fun sendMessage(userId: String, text: String) {
         val trimmed = text.trim()
-        val peer = _uiState.value.peers[endpointId] ?: return
-        val userId = peer.userId
-        if (trimmed.isEmpty() || !peer.isConnected || userId == null) return
+        val peer = _uiState.value.peerFor(userId)
+        if (trimmed.isEmpty() || peer == null || !peer.isConnected) return
+        val endpointId = peer.endpointId
 
         val chat = WireMessage.Chat(UUID.randomUUID().toString(), trimmed, System.currentTimeMillis())
         transport.send(endpointId, WireCodec.encode(chat))
@@ -175,6 +181,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         val hello = WireCodec.encode(WireMessage.Hello(identity.userId, name))
         _uiState.value.peers.values.filter { it.isConnected }.forEach { transport.send(it.endpointId, hello) }
+    }
+
+    fun setSaved(userId: String, saved: Boolean) = updatePerson(userId) { it.copy(saved = saved) }
+
+    fun setNickname(userId: String, nickname: String?) = updatePerson(userId) {
+        it.copy(nickname = nickname?.trim()?.take(20)?.ifEmpty { null })
+    }
+
+    private fun updatePerson(userId: String, change: (Person) -> Person) {
+        _uiState.update { state ->
+            val person = state.people[userId]
+                ?: Person(userId, state.peerFor(userId)?.name ?: return@update state)
+            state.copy(people = state.people + (userId to change(person)))
+        }
+    }
+
+    private fun updatePeer(endpointId: String, change: (Peer) -> Peer) {
+        _uiState.update { state ->
+            val peer = state.peers[endpointId] ?: return@update state
+            state.copy(peers = state.peers + (endpointId to change(peer)))
+        }
     }
 
     // This tells the app what to do when certain events happen
@@ -216,7 +243,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { state ->
                     // If this is the first time connecting to the phone, add it to the list with its name
                     val peer = state.peers[event.endpointId] ?: Peer(event.endpointId, name, userId = userId)
-                    state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = true)))
+                    state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = true, isConnecting = false)))
                 }
                 transport.send(event.endpointId, WireCodec.encode(WireMessage.Hello(identity.userId, identity.displayName)))
             }
@@ -225,7 +252,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             is TransportEvent.Disconnected -> _uiState.update { state ->
                 val peer = state.peers[event.endpointId] ?: return@update state
                 if (!peer.inRange) state.copy(peers = state.peers - event.endpointId)
-                else state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = false)))
+                else state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = false, isConnecting = false)))
             }
 
             // When a message is received
@@ -236,6 +263,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     addMessage(userId, ChatMessage(msg.text, fromMe = false))
                 }
                 null -> Log.w("ChatViewModel", "Ignored unreadable message from ${event.endpointId}")
+            }
+
+            // When a connection attempt fails
+            is TransportEvent.ConnectFailed -> updatePeer(event.endpointId) {
+                it.copy(isConnecting = false)
             }
         }
     }

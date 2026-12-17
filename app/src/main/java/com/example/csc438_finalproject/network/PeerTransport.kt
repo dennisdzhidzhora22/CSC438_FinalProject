@@ -18,4 +18,5 @@ sealed interface TransportEvent {
     data class Connected(val endpointId: String, val name: String) : TransportEvent
     data class Disconnected(val endpointId: String) : TransportEvent
     class Received(val endpointId: String, val bytes: ByteArray) : TransportEvent
+    data class ConnectFailed(val endpointId: String) : TransportEvent
 }

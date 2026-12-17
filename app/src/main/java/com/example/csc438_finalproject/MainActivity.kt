@@ -78,18 +78,6 @@ class MainActivity : ComponentActivity() {
                 // This stores the userId of the person we are currently speaking to. If null, it'll show the list of phones
                 var openChatUserId by rememberSaveable { mutableStateOf<String?>(null) }
 
-                // This is the phone we tapped connect on, waiting for the connection to finish
-                var pendingEndpointId by remember { mutableStateOf<String?>(null) }
-
-                // This will open the chat automatically once the connection is ready
-                LaunchedEffect(state.peers, pendingEndpointId) {
-                    val peer = pendingEndpointId?.let { state.peers[it] } ?: return@LaunchedEffect
-                    if (peer.isConnected && peer.userId != null) {
-                        openChatUserId = peer.userId
-                        pendingEndpointId = null
-                    }
-                }
-
                 // This is so that the phone's back button/gesture will only close the chat instead of the app
                 BackHandler(enabled = openChatUserId != null) {
                     openChatUserId = null
@@ -113,10 +101,14 @@ class MainActivity : ComponentActivity() {
                             // This will prioritize the connected entry if there's more than one for this person
                             val peer = state.peerFor(chatUserId)
 
+                            LaunchedEffect(chatUserId, peer?.endpointId) {
+                                viewModel.connectTo(chatUserId)
+                            }
+
                             ChatScreen(
                                 peer = peer,
                                 messages = state.messages[chatUserId].orEmpty(),
-                                onSend = { text -> peer?.let { viewModel.sendMessage(it.endpointId, text) } },
+                                onSend = { text -> viewModel.sendMessage(chatUserId, text) },
                                 onBack = { openChatUserId = null },
                                 modifier = screenModifier,
                             )
@@ -124,9 +116,8 @@ class MainActivity : ComponentActivity() {
 
                         else -> NearbyTestScreen(
                             state = state,
-                            onConnect = { endpointId ->
-                                pendingEndpointId = endpointId
-                                viewModel.connect(endpointId)
+                            onConnect = { chatUserId ->
+                                viewModel.connectTo(chatUserId)
                             },
                             onOpenChat = { userId -> openChatUserId = userId },
                             onRename = { name -> viewModel.setDisplayName(name) },
@@ -226,10 +217,10 @@ fun NearbyTestScreen(
                     when {
                         peer.isConnected && userId != null ->
                             Button(onClick = { onOpenChat(userId) }) { Text("Open chat") }
-                        peer.isConnected ->
-                            Text("Connecting...")
+                        peer.isConnected || peer.isConnecting ->
+                            Button(onClick = { }, enabled = false) { Text("Connecting...") }
                         else ->
-                            Button(onClick = { onConnect(peer.endpointId) }) { Text("Connect") }
+                            Button(onClick = { userId?.let(onConnect) }, enabled = userId != null) { Text("Connect") }
                     }
                 }
             }
