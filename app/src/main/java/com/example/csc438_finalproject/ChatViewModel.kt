@@ -33,6 +33,7 @@ data class Peer(
     val name: String,
     val userId: String? = null,
     val isConnected: Boolean = false,
+    val inRange: Boolean = true
 )
 
 // This for the chat bubble, I also added a timestamp to it for the messages
@@ -61,9 +62,9 @@ data class Person(
 data class ChatUiState(
     val myName: String = "",
     val isRunning: Boolean = false,
-    val peers: Map<String, Peer> = emptyMap(),
-    val messages: Map<String, List<ChatMessage>> = emptyMap(),
-    val people: Map<String, Person> = emptyMap(),
+    val peers: Map<String, Peer> = emptyMap(), // Connected or in-range peers
+    val messages: Map<String, List<ChatMessage>> = emptyMap(), // Message history per conversation
+    val people: Map<String, Person> = emptyMap(), // Everyone we've connected with
 ) {
     val nearbyPeers: List<Peer> get() = peers.values.sortedBy { it.name }
 
@@ -142,7 +143,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (userId == identity.userId) return@update state
 
                 val existing = state.peers[event.endpointId]
-                val peer = existing?.copy(name = name, userId = userId ?: existing.userId)
+                val peer = existing?.copy(name = name, userId = userId ?: existing.userId, inRange = true)
                     ?: Peer(event.endpointId, name, userId = userId)
                 val others = state.peers.filterValues {
                     userId == null || it.userId != userId || it.isConnected
@@ -154,9 +155,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             // A nearby phone is lost
             is TransportEvent.PeerLost -> _uiState.update { state ->
-                val peer = state.peers[event.endpointId]
-                // This will keep the message history of people we have chatted with
-                if (peer == null || peer.isConnected || state.historyOf(peer).isNotEmpty()) state
+                val peer = state.peers[event.endpointId] ?: return@update state
+                // This will keep peers that discovery can't see but are still connected
+                if (peer.isConnected) state.copy(peers = state.peers + (event.endpointId to peer.copy(inRange = false)))
                 else state.copy(peers = state.peers - event.endpointId)
             }
 
@@ -180,7 +181,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // When we disconnect from a phone
             is TransportEvent.Disconnected -> _uiState.update { state ->
                 val peer = state.peers[event.endpointId] ?: return@update state
-                state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = false)))
+                if (!peer.inRange) state.copy(peers = state.peers - event.endpointId)
+                else state.copy(peers = state.peers + (event.endpointId to peer.copy(isConnected = false)))
             }
 
             // When a message is received
