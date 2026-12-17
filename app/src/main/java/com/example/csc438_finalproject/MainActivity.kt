@@ -33,15 +33,30 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.example.csc438_finalproject.ui.theme.CSC438_FinalProjectTheme
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.csc438_finalproject.ui.ChatScreen
+import com.example.csc438_finalproject.ui.ConversationsScreen
+
+enum class Tab(val label: String, val icon: ImageVector) {
+    Conversations("Chats", Icons.Default.Email),
+    Contacts("Contacts", Icons.Default.Person),
+    Settings("Settings", Icons.Default.Settings)
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,12 +93,30 @@ class MainActivity : ComponentActivity() {
                 // This stores the userId of the person we are currently speaking to. If null, it'll show the list of phones
                 var openChatUserId by rememberSaveable { mutableStateOf<String?>(null) }
 
+                var selectedTab by rememberSaveable { mutableStateOf(Tab.Conversations) }
+
                 // This is so that the phone's back button/gesture will only close the chat instead of the app
                 BackHandler(enabled = openChatUserId != null) {
                     openChatUserId = null
                 }
 
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    bottomBar = {
+                        if (hasPermissions && openChatUserId == null) {
+                            NavigationBar {
+                                Tab.entries.forEach { tab ->
+                                    NavigationBarItem(
+                                        selected = selectedTab == tab,
+                                        onClick = { selectedTab = tab },
+                                        icon = { Icon(tab.icon, contentDescription = null) },
+                                        label = { Text(tab.label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) { innerPadding ->
                     // This ensures that the status bar, nav bar and keyboard don't cover anything
                     val screenModifier = Modifier
                         .padding(innerPadding)
@@ -114,15 +147,23 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        else -> NearbyTestScreen(
-                            state = state,
-                            onConnect = { chatUserId ->
-                                viewModel.connectTo(chatUserId)
-                            },
-                            onOpenChat = { userId -> openChatUserId = userId },
-                            onRename = { name -> viewModel.setDisplayName(name) },
-                            modifier = screenModifier,
-                        )
+                        else -> when (selectedTab) {
+                            Tab.Conversations -> ConversationsScreen(
+                                conversations = state.conversationList,
+                                nearbyCount = state.nearbyPeople.size,
+                                onOpenChat = { userId -> openChatUserId = userId },
+                                onShowNearby = { selectedTab = Tab.Contacts },
+                                modifier = screenModifier,
+                            )
+                            Tab.Contacts -> NearbyTestScreen( // placeholder until we have the actual Contacts screen
+                                state = state,
+                                onConnect = { chatUserId -> viewModel.connectTo(chatUserId) },
+                                onOpenChat = { userId -> openChatUserId = userId },
+                                onRename = { name -> viewModel.setDisplayName(name) },
+                                modifier = screenModifier,
+                            )
+                            Tab.Settings -> Text("Settings coming soon", modifier = screenModifier)
+                        }
                     }
                 }
             }
