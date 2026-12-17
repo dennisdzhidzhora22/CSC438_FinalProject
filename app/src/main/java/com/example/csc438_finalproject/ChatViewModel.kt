@@ -46,12 +46,24 @@ data class ChatMessage(
         get() = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestamp))
 }
 
+// Someone we've connected with at least once. Kept in people.json, keyed by userId
+@Serializable
+data class Person(
+    val userId: String,
+    val name: String,
+    val saved: Boolean = false,
+    val nickname: String? = null,
+) {
+    val shownName: String get() = nickname ?: name
+}
+
 // UI stuff for the screens, as well as using nearbyPeers as a "Contacts" page and conversations to show message history
 data class ChatUiState(
     val myName: String = "",
     val isRunning: Boolean = false,
     val peers: Map<String, Peer> = emptyMap(),
     val messages: Map<String, List<ChatMessage>> = emptyMap(),
+    val people: Map<String, Person> = emptyMap(),
 ) {
     val nearbyPeers: List<Peer> get() = peers.values.sortedBy { it.name }
 
@@ -68,7 +80,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val transport: PeerTransport = NearbyTransport(application)
     private val identity = LocalIdentity(application)
     private val store = ChatStore(application)
-    private val _uiState = MutableStateFlow(ChatUiState(messages = store.load()))
+    private val _uiState = MutableStateFlow(ChatUiState(messages = store.loadMessages(), people = store.loadPeople()))
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     // This is for listening to the network layer
@@ -77,7 +89,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             transport.events.collect { handleEvent(it) }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            _uiState.map { it.messages }.distinctUntilChanged().drop(1).collect { store.save(it) }
+            _uiState.map { it.messages }.distinctUntilChanged().drop(1).collect { store.saveMessages(it) }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.map { it.people }.distinctUntilChanged().drop(1).collect { store.savePeople(it) }
         }
     }
 
@@ -132,7 +147,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val others = state.peers.filterValues {
                     userId == null || it.userId != userId || it.isConnected
                 }
-                state.copy(peers = others + (event.endpointId to peer))
+                val known = userId?.let { state.people[it] }
+                val people = if (known == null) state.people else state.people + (known.userId to known.copy(name = name))
+                state.copy(peers = others + (event.endpointId to peer), people = people)
             }
 
             // A nearby phone is lost
@@ -195,7 +212,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             val current = state.peers[endpointId] ?: return@update state
             val others = state.peers.filterValues { it.userId != hello.userId }
-            state.copy(peers = others + (endpointId to current.copy(name = hello.name, userId = hello.userId)))
+            val person = state.people[hello.userId]?.copy(name = hello.name) ?: Person(hello.userId, hello.name)
+            state.copy(
+                peers = others + (endpointId to current.copy(name = hello.name, userId = hello.userId)),
+                people = state.people + (hello.userId to person)
+            )
         }
     }
 
