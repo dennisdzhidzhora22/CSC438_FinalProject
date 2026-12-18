@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -30,8 +31,8 @@ import androidx.compose.ui.unit.dp
 import com.example.csc438_finalproject.R
 import com.example.csc438_finalproject.ui.theme.CSC438_FinalProjectTheme
 
-// The font for the app name in the top bar
-private val LogoFont: FontFamily = FontFamily.Default
+// The font for the app name in the top bar (Quicksand, from Google Fonts)
+private val LogoFont = FontFamily(Font(R.font.quicksand_bold, FontWeight.Bold))
 
 // This is the bar at the top of the tabs, with the app's logo and name on the left and our own avatar on the right
 @OptIn(ExperimentalMaterial3Api::class)
