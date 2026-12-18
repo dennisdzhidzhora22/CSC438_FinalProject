@@ -2,55 +2,52 @@ package com.example.csc438_finalproject
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.example.csc438_finalproject.ui.theme.CSC438_FinalProjectTheme
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.csc438_finalproject.data.AppSettings
+import com.example.csc438_finalproject.data.ThemeMode
 import com.example.csc438_finalproject.ui.ChatScreen
+import com.example.csc438_finalproject.ui.ContactsScreen
 import com.example.csc438_finalproject.ui.ConversationsScreen
+import com.example.csc438_finalproject.ui.SettingsScreen
+import com.example.csc438_finalproject.ui.theme.CSC438_FinalProjectTheme
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Conversations("Chats", Icons.Default.Email),
@@ -63,9 +60,29 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            CSC438_FinalProjectTheme {
+            val context = LocalContext.current
+
+            // This will load the saved theme choice, and keeps it in state so changing it redraws the whole app
+            val appSettings = remember { AppSettings(context) }
+            var themeMode by remember { mutableStateOf(appSettings.themeMode) }
+
+            // This will decide if the app should be dark, depending on the theme choice
+            val darkTheme = when (themeMode) {
+                ThemeMode.System -> isSystemInDarkTheme()
+                ThemeMode.Light -> false
+                ThemeMode.Dark -> true
+            }
+
+            // This makes sure the clock and battery icons at the top are readable when the theme changes
+            LaunchedEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkTheme },
+                    navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkTheme },
+                )
+            }
+
+            CSC438_FinalProjectTheme(darkTheme = darkTheme) {
                 val viewModel: ChatViewModel = viewModel()
-                val context = LocalContext.current
 
                 var hasPermissions by remember {
                     mutableStateOf(NearbyPermissions.allGranted(context))
@@ -90,6 +107,12 @@ class MainActivity : ComponentActivity() {
                 // This will read the latest state from the ViewModel so the screens update automatically
                 val state by viewModel.uiState.collectAsState()
 
+                // This will hold the pop-up message bar at the bottom, and shows any error the ViewModel sends
+                val snackbarHostState = remember { SnackbarHostState() }
+                LaunchedEffect(Unit) {
+                    viewModel.errors.collect { message -> snackbarHostState.showSnackbar(message) }
+                }
+
                 // This stores the userId of the person we are currently speaking to. If null, it'll show the list of phones
                 var openChatUserId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -102,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         if (hasPermissions && openChatUserId == null) {
                             NavigationBar {
@@ -140,7 +164,10 @@ class MainActivity : ComponentActivity() {
 
                             ChatScreen(
                                 peer = peer,
+                                name = state.nameOf(chatUserId),
+                                userId = chatUserId,
                                 messages = state.messages[chatUserId].orEmpty(),
+                                onSetNickname = { nickname -> viewModel.setNickname(chatUserId, nickname) },
                                 onSend = { text -> viewModel.sendMessage(chatUserId, text) },
                                 onBack = { openChatUserId = null },
                                 modifier = screenModifier,
@@ -155,14 +182,25 @@ class MainActivity : ComponentActivity() {
                                 onShowNearby = { selectedTab = Tab.Contacts },
                                 modifier = screenModifier,
                             )
-                            Tab.Contacts -> NearbyTestScreen( // placeholder until we have the actual Contacts screen
-                                state = state,
-                                onConnect = { chatUserId -> viewModel.connectTo(chatUserId) },
+                            Tab.Contacts -> ContactsScreen(
+                                nearby = state.nearbyPeople,
+                                savedAway = state.savedAway,
                                 onOpenChat = { userId -> openChatUserId = userId },
-                                onRename = { name -> viewModel.setDisplayName(name) },
+                                onToggleSaved = { userId, saved -> viewModel.setSaved(userId, saved) },
                                 modifier = screenModifier,
                             )
-                            Tab.Settings -> Text("Settings coming soon", modifier = screenModifier)
+                            Tab.Settings -> SettingsScreen(
+                                myName = state.myName,
+                                myUserId = viewModel.myUserId,
+                                themeMode = themeMode,
+                                onRename = { name -> viewModel.setDisplayName(name) },
+                                onThemeChange = { mode ->
+                                    themeMode = mode
+                                    appSettings.themeMode = mode
+                                },
+                                onClearHistory = { viewModel.clearHistory() },
+                                modifier = screenModifier,
+                            )
                         }
                     }
                 }
@@ -182,89 +220,6 @@ fun PermissionsNeededScreen(onRetry: () -> Unit, modifier: Modifier = Modifier) 
         Text("This app needs Bluetooth, location services and nearby-device access in order to find other phones.")
         Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
             Text("Allow permissions")
-        }
-    }
-}
-
-// Shows the name other phones see, with an Edit button that swaps in a text field to change it
-@Composable
-fun NameHeader(myName: String, onRename: (String) -> Unit) {
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var text by rememberSaveable { mutableStateOf("") }
-
-    val save = {
-        if (text.isNotBlank()) {
-            onRename(text)
-            editing = false
-        }
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (editing) {
-            OutlinedTextField(
-                value = text,
-                // The ViewModel also caps names at 20 characters, this just stops typing past it
-                onValueChange = { if (it.length <= 20) text = it },
-                label = { Text("Your name") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = save, enabled = text.isNotBlank()) { Text("Save") }
-            TextButton(onClick = { editing = false }) { Text("Cancel") }
-        } else {
-            Text(
-                "You are appearing as: $myName",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = {
-                text = myName
-                editing = true
-            }) { Text("Edit") }
-        }
-    }
-}
-
-// This is just a placeholder for the list of nearby phones until we make the Contacts screen from Figma
-@Composable
-fun NearbyTestScreen(
-    state: ChatUiState,
-    onConnect: (String) -> Unit,
-    onOpenChat: (String) -> Unit,
-    onRename: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            NameHeader(myName = state.myName, onRename = onRename)
-        }
-        if (state.peers.isEmpty()) {
-            item { Text("Searching for any nearby phones...") }
-        }
-        items(state.nearbyPeers, key = { it.endpointId }) { peer ->
-            val userId = peer.userId
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(peer.name, style = MaterialTheme.typography.titleSmall)
-                    Text(peer.endpointId, style = MaterialTheme.typography.bodySmall)
-
-                    // This will show a different button depending on how far along the connection is:
-                    // Ready to chat = Open chat, still setting up = Connecting..., and not connected = Connect
-                    when {
-                        peer.isConnected && userId != null ->
-                            Button(onClick = { onOpenChat(userId) }) { Text("Open chat") }
-                        peer.isConnected || peer.isConnecting ->
-                            Button(onClick = { }, enabled = false) { Text("Connecting...") }
-                        else ->
-                            Button(onClick = { userId?.let(onConnect) }, enabled = userId != null) { Text("Connect") }
-                    }
-                }
-            }
         }
     }
 }

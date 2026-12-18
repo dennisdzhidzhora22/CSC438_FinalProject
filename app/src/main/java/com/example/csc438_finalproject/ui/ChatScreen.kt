@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,11 +38,14 @@ import androidx.compose.ui.input.key.type
 import com.example.csc438_finalproject.ChatMessage
 import com.example.csc438_finalproject.Peer
 
-// This is for the screen that appears during actual conversation with another user
+// This is for the screen that appears during actual conversation with another user, also allowing the creation of nicknames
 @Composable
 fun ChatScreen(
     peer: Peer?,
+    name: String,
+    userId: String,
     messages: List<ChatMessage>,
+    onSetNickname: (String?) -> Unit,
     onSend: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -49,6 +53,10 @@ fun ChatScreen(
 
     // This saves whatever is typed in the text box
     var draft by rememberSaveable { mutableStateOf("") }
+
+    // This will keep track of whether the rename popup is open
+    var showRenameDialog by rememberSaveable { mutableStateOf(false) }
+
     val listState = rememberLazyListState()
 
     // This is so you can only send messages once the 2 phones are actually connected
@@ -68,20 +76,26 @@ fun ChatScreen(
 
     Column(modifier.fillMaxSize()) {
 
-        // This is for the header of the chat screen, with a back button, the name of the other phone and connection status
+        // This is for the header of the chat screen, with a back button, the person's avatar, name, connection status and a rename button
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onBack) { Text("‹ Back") }
-            Column(Modifier.padding(start = 8.dp)) {
-                Text(peer?.name ?: "Chat", style = MaterialTheme.typography.titleMedium)
+            InitialsAvatar(name = name, userId = userId, size = 40.dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
                 Text(
                     if (canSend) "Connected" else "Disconnected",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            TextButton(onClick = { showRenameDialog = true }) { Text("Rename") }
         }
         HorizontalDivider()
 
@@ -93,7 +107,7 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(messages) { message ->
-                MessageBubble(message, senderName = peer?.name ?: "")
+                MessageBubble(message, senderName = name)
             }
         }
 
@@ -129,6 +143,54 @@ fun ChatScreen(
             ) { Text("Send") }
         }
     }
+
+    // This will show the rename popup when the Rename button is tapped
+    if (showRenameDialog) {
+        NicknameDialog(
+            currentName = name,
+            onSave = { nickname ->
+                onSetNickname(nickname)
+                showRenameDialog = false
+            },
+            onDismiss = { showRenameDialog = false },
+        )
+    }
+}
+
+// This is the popup for giving someone a nickname that only shows on the phone that is setting the nickname
+@Composable
+private fun NicknameDialog(
+    currentName: String,
+    onSave: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set a nickname") },
+        text = {
+            Column {
+                Text(
+                    "Only you will see this nickname. Leave it empty to use the name that this user set.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 20) text = it },
+                    placeholder = { Text(currentName) },
+                    singleLine = true,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text) }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 // These are for the chat bubbles, our messages are on the right
