@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -130,6 +133,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(ChatUiState(messages = store.loadMessages(), people = store.loadPeople()))
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
+    // This is our own permanent ID, used for the avatar color in Settings
+    val myUserId: String get() = identity.userId
+
+
+    // This will send one-time error messages to the screens, such as when a connection fails
+    private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val errors: SharedFlow<String> = _errors.asSharedFlow()
+
     // This is for listening to the network layer
     init {
         viewModelScope.launch {
@@ -189,6 +200,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(nickname = nickname?.trim()?.take(20)?.ifEmpty { null })
     }
 
+    // This deletes every saved message on this phone, used by the button in Settings
+    fun clearHistory() {
+        _uiState.update { it.copy(messages = emptyMap()) }
+    }
+
     private fun updatePerson(userId: String, change: (Person) -> Person) {
         _uiState.update { state ->
             val person = state.people[userId]
@@ -236,6 +252,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val (userId, name) = AdvertisedName.decode(event.name)
                 if (userId == identity.userId) {
                     Log.w("ChatViewModel", "Connected to myself via ${event.endpointId}, disconnecting")
+                    _errors.tryEmit("This phone tried to connect to itself, so it was disconnected.")
                     transport.disconnect(event.endpointId)
                     return
                 }
@@ -265,9 +282,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 null -> Log.w("ChatViewModel", "Ignored unreadable message from ${event.endpointId}")
             }
 
-            // When a connection attempt fails
-            is TransportEvent.ConnectFailed -> updatePeer(event.endpointId) {
-                it.copy(isConnecting = false)
+            // When a connection attempt fails, this stops showing "Connecting..." and informs the user of the failure
+            is TransportEvent.ConnectFailed -> {
+                val name = _uiState.value.peers[event.endpointId]?.name ?: "that phone"
+                updatePeer(event.endpointId) { it.copy(isConnecting = false) }
+                _errors.tryEmit("Couldn't connect to $name. Make sure they're still nearby and try again.")
             }
         }
     }
@@ -283,6 +302,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun handleHello(endpointId: String, hello: WireMessage.Hello) {
         if (hello.userId == identity.userId) {
             Log.w("ChatViewModel", "Connected to myself via $endpointId, disconnecting")
+            _errors.tryEmit("This phone tried to connect to itself, so it was disconnected.")
             transport.disconnect(endpointId)
             return
         }

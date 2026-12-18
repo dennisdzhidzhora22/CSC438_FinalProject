@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
 import com.example.csc438_finalproject.ChatMessage
 import com.example.csc438_finalproject.ConversationItem
 import com.example.csc438_finalproject.PersonItem
@@ -68,22 +70,27 @@ private fun ConversationRow(convo: ConversationItem, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        leadingContent = { NearbyDot(convo.person.isNearby) },
+        leadingContent = { AvatarWithNearbyDot(convo.person) },
         trailingContent = { Text(last.timeText, style = MaterialTheme.typography.labelSmall) },
         modifier = Modifier.clickable(onClick = onClick),
     )
 }
 
+// This shows the person's initials avatar, with a small green dot in the corner if they're nearby
 @Composable
-private fun NearbyDot(isNearby: Boolean) {
-    Box(
-        Modifier
-            .size(10.dp)
-            .background(
-                if (isNearby) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outlineVariant,
-                CircleShape,
+private fun AvatarWithNearbyDot(person: PersonItem) {
+    Box {
+        InitialsAvatar(name = person.name, userId = person.userId, size = 48.dp)
+        if (person.isNearby) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(14.dp)
+                    .background(Color(0xFF2E7D32), CircleShape)
+                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
             )
-    )
+        }
+    }
 }
 
 @Preview(showBackground = true)
