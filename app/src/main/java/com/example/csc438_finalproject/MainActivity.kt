@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.csc438_finalproject.data.AppSettings
 import com.example.csc438_finalproject.data.ThemeMode
+import com.example.csc438_finalproject.ui.AppTopBar
 import com.example.csc438_finalproject.ui.ChatScreen
 import com.example.csc438_finalproject.ui.ContactsScreen
 import com.example.csc438_finalproject.ui.ConversationsScreen
@@ -126,6 +127,16 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     snackbarHost = { SnackbarHost(snackbarHostState) },
+                    // This is the logo bar at the top, only shown on the tabs since a chat has its own header
+                    topBar = {
+                        if (hasPermissions && openChatUserId == null) {
+                            AppTopBar(
+                                myName = state.myName,
+                                myUserId = viewModel.myUserId,
+                                onProfileClick = { selectedTab = Tab.Settings },
+                            )
+                        }
+                    },
                     bottomBar = {
                         if (hasPermissions && openChatUserId == null) {
                             NavigationBar {

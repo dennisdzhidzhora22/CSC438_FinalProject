@@ -62,6 +62,13 @@ fun ChatScreen(
     // This is so you can only send messages once the 2 phones are actually connected
     val canSend = peer?.isConnected == true && peer.userId != null
 
+    val status = when {
+        canSend -> "Connected"
+        peer == null -> "Not nearby"
+        peer.isConnecting -> "Connecting..."
+        else -> "Nearby, not connected"
+    }
+
     // This sends whatever is typed and clears the text box
     fun send() {
         if (!canSend || draft.isBlank()) return
@@ -90,7 +97,7 @@ fun ChatScreen(
             ) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (canSend) "Connected" else "Disconnected",
+                    status,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
